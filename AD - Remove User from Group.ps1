@@ -11,6 +11,7 @@
 # v 1.2 applied v1.3 Template, code designs, Powershell 7 ready, au2mator 4.0
 # v 2.0 Migrated to Code Template V 2.0 (au2mator Hook, a2m_ variables, KeyVault/Stored/Other authentication,
 #       multi language mails via Graph API or SMTP, multi language end user texts, log levels)
+# v 2.1 Bugfixes: Remove-ADGroupMember with -ErrorAction Stop, no AD lookup inside the catch block, EN error text grammar
 #
 # Init Release: 03.02.2020
 # Last Update: 07.12.2026
@@ -832,8 +833,9 @@ Function Get-EndUserText {
         "Removed_AdditionalHTML"   = "<br>User {User} removed from Group {Group}<br>"
         "NotMember_au2matorReturn" = "User {User} was not a Member of the Group {Group}"
         "NotMember_AdditionalHTML" = "<br>User {User} was not a Member of the Group {Group}<br>"
-        "Failed_au2matorReturn"    = "User {User} failed to removed from Group {Group}, Error: {Error}"
-        "Failed_AdditionalHTML"    = "<br>User {User} failed to removed from Group {Group}<br>Error: {Error}"
+        # Fix v2.1: grammar ("failed to removed")
+        "Failed_au2matorReturn"    = "User {User} could not be removed from Group {Group}, Error: {Error}"
+        "Failed_AdditionalHTML"    = "<br>User {User} could not be removed from Group {Group}<br>Error: {Error}"
     }
     #Endregion Phrases
 
@@ -1030,7 +1032,7 @@ Write-au2matorLog -Type INFO -Text "Try to remove User from Group"
 if (Get-ADGroupMember -Identity $c_Group | Where-Object -Property DistinguishedName -Value $c_User -EQ)
 {
     try {
-        Remove-ADGroupMember -Identity $c_Group -Members $c_User -Confirm:$false
+        Remove-ADGroupMember -Identity $c_Group -Members $c_User -Confirm:$false -ErrorAction Stop # Fix v2.1: -ErrorAction Stop so errors reach the catch block
         Write-au2matorLog -Type INFO -Text "User removed from Group"
 
         $Placeholders = @{ User = $((Get-ADUser -identity $c_User).Name); Group = $((Get-ADGroup -Identity $c_Group).Name) }
@@ -1043,7 +1045,8 @@ if (Get-ADGroupMember -Identity $c_Group | Where-Object -Property DistinguishedN
         Write-au2matorLog -Type ERROR -Text "Error on removing User from Group"
         Write-au2matorLog -Type ERROR -Text "$($_.Exception.Message)"
 
-        $Placeholders = @{ User = $((Get-ADUser -identity $c_User).Name); Group = $((Get-ADGroup -Identity $c_Group).Name); Error = $_.Exception.Message }
+        # Fix v2.1: use the input values in the catch block, a new AD lookup could throw again (no mail, no return)
+        $Placeholders = @{ User = $c_User; Group = $c_Group; Error = $_.Exception.Message }
         $a2m_au2matorReturn = Get-EndUserText -Language $TargetUser_Language -Key "Failed" -Type au2matorReturn -Placeholders $Placeholders
         $a2m_AdditionalHTML = Get-EndUserText -Language $TargetUser_Language -Key "Failed" -Type AdditionalHTML -Placeholders $Placeholders
         $a2m_Status = "ERROR"
